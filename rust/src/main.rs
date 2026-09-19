@@ -21,6 +21,7 @@ const EXIT_RESOURCE_LIMIT: i32 = 5;
 const EXIT_MISSING_PART: i32 = 6;
 const EXIT_IO: i32 = 7;
 const EXIT_BAD_HINT: i32 = 8;
+const EXIT_NEEDS_OCR: i32 = 9;
 
 /// `ConvertError::code()` returns stable identifiers that the Node and wasm
 /// bindings also publish as `error.code`; map them to exit codes. `ConvertError`
@@ -30,6 +31,12 @@ const EXIT_BAD_HINT: i32 = 8;
 fn exit_code(code: &str) -> i32 {
     match code {
         "unsupported" => EXIT_UNSUPPORTED,
+        // anydoc 0.2.4 and later. Before it, a PDF whose pages were scans
+        // either failed as "unsupported" (all of them) or converted with those
+        // pages silently dropped (some of them). The message names the pages,
+        // so it is worth carrying across intact rather than flattening into
+        // "unsupported".
+        "needsOcr" => EXIT_NEEDS_OCR,
         "malformed" => EXIT_MALFORMED,
         "encrypted" => EXIT_ENCRYPTED,
         "resourceLimit" => EXIT_RESOURCE_LIMIT,

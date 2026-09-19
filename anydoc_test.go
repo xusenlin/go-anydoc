@@ -54,6 +54,7 @@ func TestExitCodeMapping(t *testing.T) {
 		{"TRIGGER_ENCRYPTED", ErrEncrypted},
 		{"TRIGGER_RESOURCE_LIMIT", ErrResourceLimit},
 		{"TRIGGER_MISSING_PART", ErrMissingPart},
+		{"TRIGGER_NEEDS_OCR", ErrNeedsOCR},
 		{"TRIGGER_UNKNOWN_CODE", ErrWASM},
 	}
 	for _, tc := range cases {

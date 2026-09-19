@@ -33,6 +33,19 @@ var (
 	// e.g. a .docx with no word/document.xml.
 	ErrMissingPart = errors.New("anydoc: missing required part")
 
+	// ErrNeedsOCR means the document carries pages that are images of text.
+	// anydoc converts locally and does not do OCR, so it refuses rather than
+	// returning a document with those pages missing. Detail names them, e.g.
+	// "pages 2, 5-7 of 12 need OCR".
+	//
+	// A whole-document failure and a two-page-out-of-fifty failure arrive the
+	// same way, which is deliberate: a caller that wants the rest has to ask
+	// for it knowingly, by running the pages through OCR elsewhere or by
+	// accepting a partial result explicitly. Before anydoc 0.2.4 the partial
+	// case had no error at all -- those pages were simply absent from the
+	// Markdown.
+	ErrNeedsOCR = errors.New("anydoc: document needs OCR")
+
 	// ErrWASM means the guest trapped, ran out of memory, or otherwise failed
 	// in a way that is not a document problem. Treat as an internal error.
 	ErrWASM = errors.New("anydoc: wasm execution failed")
@@ -68,6 +81,7 @@ const (
 	exitMissingPart   = 6
 	exitIO            = 7
 	exitBadHint       = 8
+	exitNeedsOCR      = 9
 )
 
 // guestOutOfMemory reports whether the guest died allocating rather than
@@ -114,6 +128,8 @@ func errorForExit(code int, stderr string) error {
 		kind = ErrResourceLimit
 	case exitMissingPart:
 		kind = ErrMissingPart
+	case exitNeedsOCR:
+		kind = ErrNeedsOCR
 	case exitIO:
 		kind = ErrWASM
 	default:

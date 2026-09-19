@@ -49,6 +49,9 @@ func main() {
 	case "TRIGGER_MISSING_PART":
 		fmt.Fprint(os.Stderr, "missing required part: word/document.xml")
 		os.Exit(6)
+	case "TRIGGER_NEEDS_OCR":
+		fmt.Fprint(os.Stderr, "pages 2, 5-7 of 12 need OCR")
+		os.Exit(9)
 	case "TRIGGER_UNKNOWN_CODE":
 		fmt.Fprint(os.Stderr, "from a newer module than this package knows")
 		os.Exit(99)

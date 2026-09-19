@@ -103,9 +103,9 @@ func WithMaxInputBytes(n int) Option {
 // compile the module to native code instead of interpreting it.
 //
 // Measured on the real module, per document: a 1 KB docx goes from 1.4ms to
-// 0.13ms, one with a 5 MB uncompressed body from 6.8s to 0.19s, and a 7.6 MB
-// PDF from 12.1s to 0.33s. The price is paid once in New, which goes from
-// ~83ms and 137 MB of RSS to ~1.3s and 578 MB. That 578 MB is an OOM kill in a
+// 0.12ms, one with a 5 MB uncompressed body from 6.7s to 0.18s, and a 7.6 MB
+// PDF from 12.0s to 0.33s. The price is paid once in New, which goes from
+// ~84ms and 134 MB of RSS to ~1.3s and 530 MB. That 530 MB is an OOM kill in a
 // 512 MB container, which is why this is opt-in rather than the default.
 //
 // The compilation is paid once, in New, not per document: Convert only
@@ -130,8 +130,8 @@ func WithCompiler() Option {
 // cost of WithCompiler is paid once per machine instead of once per process.
 //
 // It changes what WithCompiler costs more than it changes what it does.
-// Measured on the real module, a hit turns New from 1.4s and 585 MB of peak
-// RSS into 6ms and 38 MB, because the machine code is read back rather than
+// Measured on the real module, a hit turns New from 1.3s and 539 MB of peak
+// RSS into 6ms and 37 MB, because the machine code is read back rather than
 // produced -- the memory WithCompiler is expensive for is the compiler
 // working, not the compiled module sitting there. The directory holds ~15 MB.
 //

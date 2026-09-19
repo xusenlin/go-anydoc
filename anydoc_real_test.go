@@ -12,8 +12,10 @@ package anydoc
 import (
 	"archive/zip"
 	"bytes"
+	"compress/zlib"
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"strings"
@@ -365,4 +367,117 @@ func TestRealInfo(t *testing.T) {
 	if !strings.Contains(Info(), EmbeddedAnydocVersion) {
 		t.Errorf("Info() does not report the version: %q", Info())
 	}
+}
+
+// syntheticPDF builds a PDF whose pages are each either real text or a bare
+// image, so a test can ask for the shape that actually matters: a document
+// where only *some* pages are scans. The stand-in for a scan is an 8x8 grey
+// square, which is enough because anydoc classifies a page by whether it
+// yields text, not by what the image depicts.
+//
+// Written by hand rather than committed because a scanned PDF small enough to
+// commit is one nobody would scan, and the large ones are somebody's document
+// -- the same reason BenchmarkConvertPDF takes its input from the environment.
+func syntheticPDF(t testing.TB, scanned []bool) []byte {
+	t.Helper()
+
+	var pixels bytes.Buffer
+	zw := zlib.NewWriter(&pixels)
+	zw.Write(bytes.Repeat([]byte{0x80}, 8*8)) // DeviceGray, one byte per pixel
+	zw.Close()
+
+	// Object numbers are fixed so the bodies can refer to each other: 1
+	// catalog, 2 page tree, 3 the shared image, 4 the shared font, then a
+	// page and a content stream per leaf.
+	const firstPage = 5
+	kids := make([]string, len(scanned))
+	for i := range scanned {
+		kids[i] = fmt.Sprintf("%d 0 R", firstPage+2*i)
+	}
+
+	objects := []string{
+		"<</Type/Catalog/Pages 2 0 R>>",
+		fmt.Sprintf("<</Type/Pages/Kids[%s]/Count %d>>", strings.Join(kids, " "), len(scanned)),
+		fmt.Sprintf("<</Type/XObject/Subtype/Image/Width 8/Height 8/ColorSpace/DeviceGray"+
+			"/BitsPerComponent 8/Filter/FlateDecode/Length %d>>\nstream\n%s\nendstream",
+			pixels.Len(), pixels.String()),
+		"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
+	}
+	for i, isScan := range scanned {
+		content, resources := "", ""
+		if isScan {
+			content = "q 612 0 0 792 0 0 cm /Im0 Do Q"
+			resources = "<</XObject<</Im0 3 0 R>>>>"
+		} else {
+			content = fmt.Sprintf("BT /F1 24 Tf 72 700 Td (Page %d carries selectable text) Tj ET", i+1)
+			resources = "<</Font<</F1 4 0 R>>>>"
+		}
+		objects = append(objects,
+			fmt.Sprintf("<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Resources%s/Contents %d 0 R>>",
+				resources, firstPage+2*i+1),
+			fmt.Sprintf("<</Length %d>>\nstream\n%s\nendstream", len(content), content),
+		)
+	}
+
+	var out bytes.Buffer
+	out.WriteString("%PDF-1.4\n")
+	offsets := make([]int, len(objects)+1)
+	for i, body := range objects {
+		offsets[i+1] = out.Len()
+		fmt.Fprintf(&out, "%d 0 obj\n%s\nendobj\n", i+1, body)
+	}
+	startxref := out.Len()
+	fmt.Fprintf(&out, "xref\n0 %d\n0000000000 65535 f \n", len(objects)+1)
+	for i := 1; i <= len(objects); i++ {
+		fmt.Fprintf(&out, "%010d 00000 n \n", offsets[i])
+	}
+	fmt.Fprintf(&out, "trailer\n<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n",
+		len(objects)+1, startxref)
+	return out.Bytes()
+}
+
+// A page that is an image of text cannot be converted without OCR, which
+// anydoc does not do. What matters is that it says so: before 0.2.4 a document
+// with some scanned pages converted "successfully" with those pages absent,
+// which is the one failure mode a converter must not have.
+func TestRealNeedsOCR(t *testing.T) {
+	c := realConverter(t)
+	ctx := context.Background()
+
+	t.Run("every page scanned", func(t *testing.T) {
+		_, err := c.Convert(ctx, syntheticPDF(t, []bool{true, true}), "pdf")
+		if !errors.Is(err, ErrNeedsOCR) {
+			t.Fatalf("got %v, want ErrNeedsOCR", err)
+		}
+	})
+
+	t.Run("some pages scanned", func(t *testing.T) {
+		// The regression that matters: page 1 converts, page 2 cannot, and the
+		// old behaviour was to return page 1 alone with no error at all.
+		md, err := c.Convert(ctx, syntheticPDF(t, []bool{false, true, false}), "pdf")
+		if !errors.Is(err, ErrNeedsOCR) {
+			t.Fatalf("got %v (output %q), want ErrNeedsOCR", err, md)
+		}
+		var ce *ConvertError
+		if !errors.As(err, &ce) {
+			t.Fatalf("error is not *ConvertError: %T", err)
+		}
+		if ce.Code != exitNeedsOCR {
+			t.Errorf("got exit code %d, want %d", ce.Code, exitNeedsOCR)
+		}
+		// The detail is the whole point: which pages need OCR.
+		if !strings.Contains(ce.Detail, "2") {
+			t.Errorf("detail does not name the scanned page: %q", ce.Detail)
+		}
+	})
+
+	t.Run("no page scanned", func(t *testing.T) {
+		md, err := c.Convert(ctx, syntheticPDF(t, []bool{false, false}), "pdf")
+		if err != nil {
+			t.Fatalf("Convert: %v", err)
+		}
+		if !strings.Contains(md, "selectable text") {
+			t.Errorf("text pages did not convert: %q", md)
+		}
+	})
 }

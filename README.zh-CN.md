@@ -51,7 +51,13 @@ case errors.Is(err, anydoc.ErrMalformed):    // 格式认得出但内容损坏
 | 演示文稿 | `.pptx` `.pptm` `.ppsx` `.ppsm`、`.ppt` `.pps` `.pot`（97-2003）、`.odp` |
 | 其他 | `.pdf`、`.rtf`、`.epub`（2 和 3） |
 
-输出一律是 Markdown。格式提示就是上表里的裸扩展名，不在表里的会在读取文档之前就被拒绝。两点值得注意。`.csv` 没有文件签名，自动识别找不到它，只能显式指定。另外 anydoc 不做 OCR：**每一页**都是扫描件的 PDF 会返回 `ErrUnsupported`，但扫描页和文字页混排的 PDF 会**转换"成功"，而那些扫描页静默消失**——没有任何错误可供判断，所以如果这件事对你重要，请拿输出和页数核对。上游 anydoc 0.2.4 已改成报错并点明页码，本模块内嵌的仍是 0.2.3。
+输出一律是 Markdown。格式提示就是上表里的裸扩展名，不在表里的会在读取文档之前就被拒绝。两点值得注意。`.csv` 没有文件签名，自动识别找不到它，只能显式指定。另外 anydoc 不做 OCR，所以内容是文字图像的 PDF 会返回 `ErrNeedsOCR` 而不是硬转——并且点明是哪几页，方便调用方把这些页送去别处处理：
+
+```
+anydoc: document needs OCR: page 2 of 3 needs OCR
+```
+
+只有部分页是扫描件的文档，和整本都是扫描件的文档，失败方式是一样的。这是有意为之：另一种做法是交回一份缺页的文档，然后指望调用方自己发现。
 
 这张表取决于内嵌 crate 能解析什么，所以重新构建模块时它会变；`anydoc.Info()` 报告的是实际编进去的那个版本。
 
@@ -59,21 +65,21 @@ case errors.Is(err, anydoc.ErrMalformed):    // 格式认得出但内容损坏
 
 **用解释器而不是优化编译器。** wazy 有两种执行引擎：一种在加载时把 wasm 翻译成宿主机原生机器码（跑得快，加载贵，只支持 amd64/arm64），另一种逐条解释执行（加载几乎免费，哪都能跑，跑得慢）。本包**默认**用解释器——一个要塞进别人二进制里的库，没法假定自己能在用户机器上预热编译缓存，没法假定宿主允许编译器需要的可执行内存页（macOS hardened runtime 和某些 seccomp 策略会直接拒绝），更没法假定目标平台是 amd64 或 arm64。需要另一头的取舍时用 `WithCompiler` 显式打开。
 
-但**应用**是知道自己的数据目录在哪的，这会改变整个算式：`WithCompilationCache` 让编译器那笔成本变成一次性的 1.3 秒和 578 MB，此后每次启动都是 6 毫秒、38 MB——比解释器还便宜，转换还快两个数量级。下面的默认值是按「没有缓存」设的，因为库不能假定有。
+但**应用**是知道自己的数据目录在哪的，这会改变整个算式：`WithCompilationCache` 让编译器那笔成本变成一次性的 1.3 秒和 530 MB，此后每次启动都是 6 毫秒、37 MB——比解释器还便宜，转换还快两个数量级。下面的默认值是按「没有缓存」设的，因为库不能假定有。
 
 代价是真实存在的，而且随文档体积放大，上生产前请拿自己的语料实测：
 
 | | 解释器（默认） | 编译器 | 编译器 + 热缓存 |
 |---|---|---|---|
-| `New()`——每进程一次 | 83 ms | 1.3 s | **6 ms** |
-| 1 KB docx | 1.4 ms | 0.13 ms | 0.13 ms |
-| 解压后正文 5 MB 的 docx | 6.8 s | 0.19 s | 0.19 s |
-| 7.6 MB PDF | 12.1 s | 0.33 s | 0.33 s |
-| `New()` 之后的 RSS | 137 MB | 578 MB | **38 MB** |
+| `New()`——每进程一次 | 84 ms | 1.3 s | **6 ms** |
+| 1 KB docx | 1.4 ms | 0.12 ms | 0.12 ms |
+| 解压后正文 5 MB 的 docx | 6.7 s | 0.18 s | 0.18 s |
+| 7.6 MB PDF | 12.0 s | 0.33 s | 0.33 s |
+| `New()` 之后的 RSS | 134 MB | 530 MB | **37 MB** |
 
 第三列就是第二列在 `WithCompilationCache` 有目录可读之后的样子——执行方式完全相同，只是不用再付启动成本。转换耗时三列里第二第三完全一致，因为缓存改变的是机器码**怎么拿到**，不是它**是什么**。第二列只有每台机器的第一次会付。
 
-常规办公文档落在第二行，几毫秒，没有优化价值。上兆字节的文档则比编译模式慢约 **36 倍**——如果你要处理这类文档，要么用 `WithMaxInputBytes` 加 context 超时把长尾兜住（取消会当场打断 guest），要么显式打开 `WithCompiler`。
+常规办公文档落在第二行，几毫秒，没有优化价值。上兆字节的文档则比编译模式慢约 **37 倍**——如果你要处理这类文档，要么用 `WithMaxInputBytes` 加 context 超时把长尾兜住（取消会当场打断 guest），要么显式打开 `WithCompiler`。
 
 **用 wazy，不用 wazero。** 运行时用的是 [wazy](https://github.com/samyfodil/wazy)，一个由 wazero 衍生而来的纯 Go 运行时，它把力气花在了主导这类负载的内存访问路径上。在默认的解释器路径上，它转换这些文档比 wazero v1.12.0 快约 1.8 倍，内存分配少五个数量级——一份 7.6 MB 的 PDF 是 59 次对 4050 万次。编译模式下领先更多，但那部分差距的大头是 `WithCloseOnContextDone(true)` 对两个引擎各自的开销，而不是代码生成质量的差别；本包无条件设置这个选项，因为取消 context 必须能打断一次已经跑在 guest 里的转换。把这个效应拆开说清楚的完整对比，在 [wazy 的 README][wazy-bench] 和 [samyfodil/wazy#29][wazy-29]。
 
@@ -82,7 +88,7 @@ case errors.Is(err, anydoc.ErrMalformed):    // 格式认得出但内容损坏
 [wazy-bench]: https://github.com/samyfodil/wazy#at-scale-a-65-mb-rust-module
 [wazy-29]: https://github.com/samyfodil/wazy/issues/29
 
-<sub>本页每个数字都出自 `bench_test.go`，可以自己核验而不必相信：`go test -run '^$' -bench . -benchtime 3x -count 3`，PDF 那几行加 `ANYDOC_BENCH_PDF=big.pdf`。输入由 harness 自己生成，所以不需要 PDF 的部分，clone 下来就能复现。实测环境：Apple M5 Pro（18 核），48 GB，macOS 26.5，Go 1.26.1，`CGO_ENABLED=0`，`anydoc.wasm` 6,781,177 字节（anydoc 0.2.3）；取 3 次最小值，因为这台机器有性能核和能效核而又无法把测试钉在其中一类上，中位数并不可信。5 MB 那一行是 2.5 万行表格，zip 后只有 42 KB——真正决定耗时的是解压后的正文体积——benchmark 给它的是 `WithMemoryLimitPages(4096)`，高于它实际需要的 1280，更远高于默认值。`New()` 和 RSS 是另一个单独的探针测的，因为 `-benchtime` 数的是转换次数而不是启动次数。</sub>
+<sub>本页每个数字都出自 `bench_test.go`，可以自己核验而不必相信：`go test -run '^$' -bench . -benchtime 3x -count 3`，PDF 那几行加 `ANYDOC_BENCH_PDF=big.pdf`。输入由 harness 自己生成，所以不需要 PDF 的部分，clone 下来就能复现。实测环境：Apple M5 Pro（18 核），48 GB，macOS 26.5，Go 1.26.1，`CGO_ENABLED=0`，`anydoc.wasm` 6,789,795 字节（anydoc 0.2.4）；取 3 次最小值，因为这台机器有性能核和能效核而又无法把测试钉在其中一类上，中位数并不可信。5 MB 那一行是 2.5 万行表格，zip 后只有 42 KB——真正决定耗时的是解压后的正文体积——benchmark 给它的是 `WithMemoryLimitPages(4096)`，高于它实际需要的 1280，更远高于默认值。`New()` 和 RSS 是另一个单独的探针测的，因为 `-benchtime` 数的是转换次数而不是启动次数。</sub>
 
 **每份文档一个全新 guest。** 每次 `Convert` 都新建独立的线性内存，所以一份大文档不会让内存被永久占住，一份畸形文档也不会把状态泄漏给下一次调用。真正昂贵的编译只在 `New` 里做一次。
 
@@ -95,12 +101,12 @@ case errors.Is(err, anydoc.ErrMalformed):    // 格式认得出但内容损坏
 默认内嵌模块，`go get` 完 `New()` 就能跑。想把载荷单独分发的：
 
 ```
-go build -tags anydoc_nowasm    # 省下 6.84 MB
+go build -tags anydoc_nowasm    # 省下 6.86 MB
 ```
 
 此时 `embeddedWASM` 为 nil，`New` 要求必须传 `WithWASM(r)` 或 `WithWASMBytes(b)`。适用于容器分层、Serverless 部署包大小限制、锁定另一个 anydoc 构建，或者禁止二进制内嵌不可追溯 blob 的合规环境。
 
-省下的是 6.78 MB 的模块本身，再加上约 56 KB 的 `embed` 机制开销。给个体感：`examples/convert` 正常编译 15.1 MB，加上这个 tag 是 8.3 MB。
+省下的是 6.79 MB 的模块本身，再加上约 56 KB 的 `embed` 机制开销。给个体感：`examples/convert` 正常编译 15.1 MB，加上这个 tag 是 8.3 MB。
 
 注意 build tag 只影响编译产物，不影响 `go get`——模块文件在 Go module 里躺着，两种情况都要下载。
 
@@ -132,8 +138,8 @@ anydoc.New(
 
 | 带 `WithCompiler` 的 `New()` | 耗时 | 峰值 RSS |
 |---|---|---|
-| 冷启动——正在编译 | 1.4 s | 585 MB |
-| 热启动——把结果读回来 | **6 ms** | **38 MB** |
+| 冷启动——正在编译 | 1.3 s | 539 MB |
+| 热启动——把结果读回来 | **6 ms** | **37 MB** |
 
 这个差距把反对 `WithCompiler` 的理由整个消掉了。`WithCompiler` 费内存的部分是**编译器在工作**，不是编好的模块躺在那里；命中缓存时是加载机器码，而不是生产机器码。缓存目录约 15 MB。
 
