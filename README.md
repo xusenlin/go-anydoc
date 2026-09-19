@@ -56,9 +56,13 @@ case errors.Is(err, anydoc.ErrMalformed):    // recognised but corrupt
 
 Output is always Markdown. The hint is a bare extension from this table;
 anything else is rejected before the document is read. Two things worth
-knowing: `.csv` carries no signature, so detection cannot find it and it has to
-be named, and a scanned or image-only PDF needs OCR, which anydoc does not do —
-those come back as `ErrUnsupported` rather than empty output.
+knowing. `.csv` carries no signature, so detection cannot find it and it has to
+be named. And anydoc does not do OCR: a PDF where *every* page is a scan comes
+back as `ErrUnsupported`, but one that mixes scanned and text pages converts
+**successfully, with the scanned pages silently missing** — there is no error to
+match on, so check the output against the page count if that matters. Upstream
+anydoc 0.2.4 reports the page numbers instead of dropping them; this module
+still embeds 0.2.3.
 
 The list is whatever the embedded crate parses, so it moves when the module is
 rebuilt; `anydoc.Info()` reports the version actually compiled in.
