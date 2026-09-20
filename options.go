@@ -130,7 +130,7 @@ func WithCompiler() Option {
 // cost of WithCompiler is paid once per machine instead of once per process.
 //
 // It changes what WithCompiler costs more than it changes what it does.
-// Measured on the real module, a hit turns New from 1.3s and 539 MB of peak
+// Measured on the real module, a hit turns New from 1.2s and 517 MB of peak
 // RSS into 6ms and 37 MB, because the machine code is read back rather than
 // produced -- the memory WithCompiler is expensive for is the compiler
 // working, not the compiled module sitting there. The directory holds ~15 MB.

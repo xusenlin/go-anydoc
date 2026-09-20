@@ -65,17 +65,17 @@ anydoc: document needs OCR: page 2 of 3 needs OCR
 
 **用解释器而不是优化编译器。** wazy 有两种执行引擎：一种在加载时把 wasm 翻译成宿主机原生机器码（跑得快，加载贵，只支持 amd64/arm64），另一种逐条解释执行（加载几乎免费，哪都能跑，跑得慢）。本包**默认**用解释器——一个要塞进别人二进制里的库，没法假定自己能在用户机器上预热编译缓存，没法假定宿主允许编译器需要的可执行内存页（macOS hardened runtime 和某些 seccomp 策略会直接拒绝），更没法假定目标平台是 amd64 或 arm64。需要另一头的取舍时用 `WithCompiler` 显式打开。
 
-但**应用**是知道自己的数据目录在哪的，这会改变整个算式：`WithCompilationCache` 让编译器那笔成本变成一次性的 1.3 秒和 530 MB，此后每次启动都是 6 毫秒、37 MB——比解释器还便宜，转换还快两个数量级。下面的默认值是按「没有缓存」设的，因为库不能假定有。
+但**应用**是知道自己的数据目录在哪的，这会改变整个算式：`WithCompilationCache` 让编译器那笔成本变成一次性的 1.2 秒和 517 MB，此后每次启动都是 6 毫秒、37 MB——比解释器还便宜，转换还快两个数量级。下面的默认值是按「没有缓存」设的，因为库不能假定有。
 
 代价是真实存在的，而且随文档体积放大，上生产前请拿自己的语料实测：
 
 | | 解释器（默认） | 编译器 | 编译器 + 热缓存 |
 |---|---|---|---|
-| `New()`——每进程一次 | 84 ms | 1.3 s | **6 ms** |
-| 1 KB docx | 1.4 ms | 0.12 ms | 0.12 ms |
-| 解压后正文 5 MB 的 docx | 6.7 s | 0.18 s | 0.18 s |
-| 7.6 MB PDF | 12.0 s | 0.33 s | 0.33 s |
-| `New()` 之后的 RSS | 134 MB | 530 MB | **37 MB** |
+| `New()`——每进程一次 | 76 ms | 1.2 s | **6 ms** |
+| 1 KB docx | 1.3 ms | 0.12 ms | 0.12 ms |
+| 解压后正文 5 MB 的 docx | 6.0 s | 0.16 s | 0.16 s |
+| 7.6 MB PDF | 11.8 s | 0.32 s | 0.32 s |
+| `New()` 之后的 RSS | 134 MB | 517 MB | **37 MB** |
 
 第三列就是第二列在 `WithCompilationCache` 有目录可读之后的样子——执行方式完全相同，只是不用再付启动成本。转换耗时三列里第二第三完全一致，因为缓存改变的是机器码**怎么拿到**，不是它**是什么**。第二列只有每台机器的第一次会付。
 
@@ -88,7 +88,7 @@ anydoc: document needs OCR: page 2 of 3 needs OCR
 [wazy-bench]: https://github.com/samyfodil/wazy#at-scale-a-65-mb-rust-module
 [wazy-29]: https://github.com/samyfodil/wazy/issues/29
 
-<sub>本页每个数字都出自 `bench_test.go`，可以自己核验而不必相信：`go test -run '^$' -bench . -benchtime 3x -count 3`，PDF 那几行加 `ANYDOC_BENCH_PDF=big.pdf`。输入由 harness 自己生成，所以不需要 PDF 的部分，clone 下来就能复现。实测环境：Apple M5 Pro（18 核），48 GB，macOS 26.5，Go 1.26.1，`CGO_ENABLED=0`，`anydoc.wasm` 6,789,795 字节（anydoc 0.2.4）；取 3 次最小值，因为这台机器有性能核和能效核而又无法把测试钉在其中一类上，中位数并不可信。5 MB 那一行是 2.5 万行表格，zip 后只有 42 KB——真正决定耗时的是解压后的正文体积——benchmark 给它的是 `WithMemoryLimitPages(4096)`，高于它实际需要的 1280，更远高于默认值。`New()` 和 RSS 是另一个单独的探针测的，因为 `-benchtime` 数的是转换次数而不是启动次数。</sub>
+<sub>本页每个数字都出自 `bench_test.go`，可以自己核验而不必相信：`go test -run '^$' -bench . -benchtime 3x -count 3`，PDF 那几行加 `ANYDOC_BENCH_PDF=big.pdf`。输入由 harness 自己生成，所以不需要 PDF 的部分，clone 下来就能复现。实测环境：Apple M5 Pro（18 核），48 GB，macOS 26.5，Go 1.26.1，`CGO_ENABLED=0`，`anydoc.wasm` 6,649,609 字节（anydoc 0.2.4）；取 3 次最小值，因为这台机器有性能核和能效核而又无法把测试钉在其中一类上，中位数并不可信。5 MB 那一行是 2.5 万行表格，zip 后只有 42 KB——真正决定耗时的是解压后的正文体积——benchmark 给它的是 `WithMemoryLimitPages(4096)`，高于它实际需要的 1280，更远高于默认值。RSS 是另一个单独的探针测的，因为 benchmark 报的是分配量，不是进程实际占住多少。</sub>
 
 **每份文档一个全新 guest。** 每次 `Convert` 都新建独立的线性内存，所以一份大文档不会让内存被永久占住，一份畸形文档也不会把状态泄漏给下一次调用。真正昂贵的编译只在 `New` 里做一次。
 
@@ -106,7 +106,7 @@ go build -tags anydoc_nowasm    # 省下 6.86 MB
 
 此时 `embeddedWASM` 为 nil，`New` 要求必须传 `WithWASM(r)` 或 `WithWASMBytes(b)`。适用于容器分层、Serverless 部署包大小限制、锁定另一个 anydoc 构建，或者禁止二进制内嵌不可追溯 blob 的合规环境。
 
-省下的是 6.79 MB 的模块本身，再加上约 56 KB 的 `embed` 机制开销。给个体感：`examples/convert` 正常编译 15.1 MB，加上这个 tag 是 8.3 MB。
+省下的是 6.65 MB 的模块本身，再加上约 56 KB 的 `embed` 机制开销。给个体感：`examples/convert` 正常编译 15.0 MB，加上这个 tag 是 8.3 MB。
 
 注意 build tag 只影响编译产物，不影响 `go get`——模块文件在 Go module 里躺着，两种情况都要下载。
 
@@ -126,7 +126,7 @@ anydoc.New(
 
 把模块编译成原生机器码而不是解释执行，效果就是把上面那张表从左列变成右列。
 
-这笔成本**只在 `New` 里付一次**，不是每份文档都付——`Convert` 只做实例化，用的是已经编好的模块。所以它适合长期运行、复用同一个 `Converter` 的进程；对于「转一份小文档就退出」的短命进程则是纯亏：花 1.3 秒省 1.3 毫秒。
+这笔成本**只在 `New` 里付一次**，不是每份文档都付——`Convert` 只做实例化，用的是已经编好的模块。所以它适合长期运行、复用同一个 `Converter` 的进程；对于「转一份小文档就退出」的短命进程则是纯亏：花 1.2 秒省 1.2 毫秒。
 
 它是一个**请求，不是保证**。编译器后端需要主流操作系统上的 amd64 或 arm64，还需要宿主允许 mmap 可执行页。条件不满足时——riscv64、ppc64le、386、macOS hardened runtime、某些 seccomp 策略——wazy 会**静默退回解释器**，转换照常完成，只是速度是解释器的速度。
 
@@ -138,7 +138,7 @@ anydoc.New(
 
 | 带 `WithCompiler` 的 `New()` | 耗时 | 峰值 RSS |
 |---|---|---|
-| 冷启动——正在编译 | 1.3 s | 539 MB |
+| 冷启动——正在编译 | 1.2 s | 517 MB |
 | 热启动——把结果读回来 | **6 ms** | **37 MB** |
 
 这个差距把反对 `WithCompiler` 的理由整个消掉了。`WithCompiler` 费内存的部分是**编译器在工作**，不是编好的模块躺在那里；命中缓存时是加载机器码，而不是生产机器码。缓存目录约 15 MB。
@@ -170,7 +170,7 @@ anydoc.New(
 ```
 task test      # 构建 wasip1 测试 stub，跑宿主层测试套件
 task verify    # CI 跑的全部检查，也是打 tag 前的清单
-task wasm      # 重新构建内嵌模块，需要 Rust 1.88 + wasm-opt
+task wasm      # 重新构建内嵌模块，需要 Rust 1.98 + wasm-opt
 ```
 
 测试分成两套，用 build tag 隔开：

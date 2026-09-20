@@ -42,7 +42,7 @@ tasks:
       - go test -race -tags anydoc_nowasm ./...
 
   wasm:
-    desc: Rebuild the embedded module (needs Rust 1.88 + wasm32-wasip1 + wasm-opt)
+    desc: Rebuild the embedded module (needs Rust 1.98 + wasm32-wasip1 + wasm-opt)
     # To move to a new upstream release, edit the `=` pin in rust/Cargo.toml
     # and run this: cargo re-resolves Cargo.lock and sync-version carries the
     # new version into embed.go. Nothing here is automatic, because a rebuilt
