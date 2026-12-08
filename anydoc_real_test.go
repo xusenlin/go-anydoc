@@ -59,6 +59,21 @@ func TestRealCSV(t *testing.T) {
 	if strings.Contains(md, "\ufeff") {
 		t.Error("BOM leaked into the Markdown")
 	}
+
+	// anydoc 0.2.5: a body cell repeating one of the column labels must not
+	// knock the real header row down into the body when column types indicate
+	// a header.
+	repeated := []byte("city,region,pop\nParis,north,100\nLyon,region,200\n")
+	md, err = c.Convert(context.Background(), repeated, "csv")
+	if err != nil {
+		t.Fatalf("Convert repeated-label CSV: %v", err)
+	}
+	firstLine, _, _ := strings.Cut(strings.TrimSpace(md), "\n")
+	for _, want := range []string{"city", "region", "pop"} {
+		if !strings.Contains(firstLine, want) {
+			t.Errorf("header row lost %q in output:\n%s", want, md)
+		}
+	}
 }
 
 // minimalDocx builds a WordprocessingML package that is valid enough to parse:

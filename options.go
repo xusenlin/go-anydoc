@@ -12,15 +12,6 @@ type config struct {
 	maxInputBytes int
 	compiler      bool
 	cacheDir      string
-
-	// keepRunningPastContext drops WithCloseOnContextDone, which nothing but
-	// the benchmarks should ever want: without it a cancelled context cannot
-	// interrupt a conversion already running inside the guest, so Convert
-	// keeps burning a core until the guest returns on its own. There is no
-	// Option for it on purpose. It exists because that one call is most of
-	// what separates the two runtimes on compiled figures, and a table
-	// claiming so has to be able to measure both sides of it.
-	keepRunningPastContext bool
 }
 
 func defaultConfig() config {
@@ -102,22 +93,22 @@ func WithMaxInputBytes(n int) Option {
 // WithCompiler trades startup cost and memory for throughput, by having wazy
 // compile the module to native code instead of interpreting it.
 //
-// Measured on the real module, per document: a 1 KB docx goes from 1.4ms to
-// 0.12ms, one with a 5 MB uncompressed body from 6.7s to 0.18s, and a 7.6 MB
-// PDF from 12.0s to 0.33s. The price is paid once in New, which goes from
-// ~84ms and 134 MB of RSS to ~1.3s and 530 MB. That 530 MB is an OOM kill in a
-// 512 MB container, which is why this is opt-in rather than the default.
+// Measured on the real module, per document: a 1 KB docx goes from 1.3ms to
+// 0.11ms, and one with a 5 MB uncompressed body from 6.2s to 0.09s. The price
+// is paid once in New, which goes from ~81ms and 134 MB of RSS to ~1.7s and
+// 627 MB. That 627 MB is an OOM kill in a 512 MB container, which is why this
+// is opt-in rather than the default.
 //
 // The compilation is paid once, in New, not per document: Convert only
 // instantiates the already-compiled module. So this pays off in a long-lived
 // process that reuses one Converter, and is a pure loss in a short-lived one
-// that converts a single small document and exits -- there it buys ~1.3ms for
-// ~1.3s. Leave it off for tight containers too, unless you can also give it
+// that converts a single small document and exits -- there it buys ~1.2ms for
+// ~1.7s. Leave it off for tight containers too, unless you can also give it
 // WithCompilationCache, which removes both of those objections after the
 // first run.
 //
 // This is a request, not a guarantee. The compiler backend needs amd64 or
-// arm64 (with SSE4.1 on amd64) on a mainstream OS, and needs the host to allow
+// arm64 (with SSE4.2 and POPCNT on amd64) on a mainstream OS, and needs the host to allow
 // mmap'd executable pages -- macOS hardened runtime and some seccomp profiles
 // refuse them. Where it is unavailable, wazy falls back to the interpreter
 // silently: the conversion still happens, at interpreter speed. Nothing here
@@ -130,10 +121,10 @@ func WithCompiler() Option {
 // cost of WithCompiler is paid once per machine instead of once per process.
 //
 // It changes what WithCompiler costs more than it changes what it does.
-// Measured on the real module, a hit turns New from 1.2s and 517 MB of peak
-// RSS into 6ms and 37 MB, because the machine code is read back rather than
+// Measured on the real module, a hit turns New from 1.7s and 627 MB of peak
+// RSS into 6ms and 35 MB, because the machine code is read back rather than
 // produced -- the memory WithCompiler is expensive for is the compiler
-// working, not the compiled module sitting there. The directory holds ~15 MB.
+// working, not the compiled module sitting there. The directory holds ~12 MB.
 //
 // This only affects WithCompiler. The interpreter emits no machine code, so
 // there is nothing to persist and this option does nothing.

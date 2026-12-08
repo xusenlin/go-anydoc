@@ -107,7 +107,7 @@ func TestContextTimeout(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected timeout error")
 	}
-	// The guest sleeps 30s; WithCloseOnContextDone must cut it short.
+	// The guest sleeps 30s; context cancellation must cut it short.
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
 		t.Errorf("context cancellation did not interrupt guest: took %v", elapsed)
 	}
